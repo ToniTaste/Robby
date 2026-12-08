@@ -403,6 +403,11 @@ window.addEventListener('load', () => {
       updatePlaybackControls();
     }
 
+    document.getElementById('btnClearAll').onclick = () => {
+      if (!playback) return;
+      clearTimeout(overlayTimer);
+      loadMaze(parseInt(select.value, 10));
+    };
     btnReset.onclick = resetPlayback;
     btnStep.onclick = executeStep;
 
