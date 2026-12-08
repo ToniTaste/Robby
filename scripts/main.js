@@ -357,41 +357,30 @@ window.addEventListener('load', () => {
       return name;
     }
 
-    // Ablaufsteuerung ausschließlich für geladene Programme
+    // Einzelschrittausführung ausschließlich für geladene Programme
     const playbackPanel = document.getElementById('playback-panel');
-    const btnStart = document.getElementById('btnStart');
+    const btnReset = document.getElementById('btnReset');
     const btnStep = document.getElementById('btnStep');
     const editButtons = [...document.querySelectorAll('.cmd-group button'),
       document.getElementById('btnUndo')];
     let playback = null;
-    let playbackTimer = null;
 
     function updatePlaybackControls() {
-      const running = playbackTimer !== null;
       playbackPanel.hidden = playback === null;
-      btnStart.textContent = running ? 'Pause' : 'Start';
-      btnStart.disabled = !playback || manager.blocks.length === 0;
-      btnStep.disabled = !playback || running || playback.failed ||
+      btnReset.disabled = playback === null;
+      btnStep.disabled = !playback || playback.failed ||
         playback.index >= manager.blocks.length;
-      const locked = playback !== null && (running || playback.failed ||
-        playback.index < manager.blocks.length);
-      editButtons.forEach(button => { button.disabled = locked; });
-    }
-
-    function stopPlayback() {
-      clearTimeout(playbackTimer);
-      playbackTimer = null;
-      updatePlaybackControls();
+      editButtons.forEach(button => { button.disabled = playback !== null; });
     }
 
     function leavePlayback() {
-      stopPlayback();
       playback = null;
       workspace.highlightBlock?.(null);
       updatePlaybackControls();
     }
 
     function resetPlayback() {
+      if (!playback) return;
       clearTimeout(overlayTimer);
       overlay.style.display = 'none';
       state = { ...player };
@@ -399,45 +388,23 @@ window.addEventListener('load', () => {
       playback.failed = false;
       workspace.highlightBlock?.(null);
       draw();
+      updatePlaybackControls();
     }
 
     function executeStep() {
-      if (!playback || playback.failed || playback.index >= manager.blocks.length) return false;
+      if (!playback || playback.failed || playback.index >= manager.blocks.length) return;
       const block = manager.blocks[playback.index];
       workspace.highlightBlock?.(block.id);
-      if (!apply(block.type)) {
-        playback.failed = true;
-        return false;
-      }
-      playback.index++;
-      return playback.index < manager.blocks.length;
-    }
-
-    function tickPlayback() {
-      if (!executeStep()) {
-        stopPlayback();
+      if (apply(block.type)) {
+        playback.index++;
       } else {
-        playbackTimer = setTimeout(tickPlayback, 500);
-        updatePlaybackControls();
+        playback.failed = true;
       }
+      updatePlaybackControls();
     }
 
-    btnStart.onclick = () => {
-      if (!playback || !manager.blocks.length) return;
-      if (playbackTimer !== null) {
-        stopPlayback();
-        return;
-      }
-      if (playback.failed || playback.index >= manager.blocks.length) resetPlayback();
-      playbackTimer = setTimeout(tickPlayback, 0);
-      updatePlaybackControls();
-    };
-
-    btnStep.onclick = () => {
-      if (playbackTimer !== null) return;
-      executeStep();
-      updatePlaybackControls();
-    };
+    btnReset.onclick = resetPlayback;
+    btnStep.onclick = executeStep;
 
     //Labyrinth bestimmen und Blöcke ein-/ausblenden
     function loadMaze(idx) {
@@ -521,7 +488,7 @@ window.addEventListener('load', () => {
 
     //Blöcke nach Klick in Blockly-Bereich hinzufügen
     function add(cmd) {
-      if (playback && (playback.failed || playback.index < manager.blocks.length || playbackTimer !== null)) return;
+      if (playback) return;
       if (!apply(cmd)) return;
       leavePlayback();
       manager.add(cmd);
@@ -533,7 +500,7 @@ window.addEventListener('load', () => {
     document.getElementById('btnClimb').onclick = () => add('climb');
     document.getElementById('btnSwim').onclick = () => add('swim');
     document.getElementById('btnUndo').onclick = () => {
-      if (playback && (playback.failed || playback.index < manager.blocks.length || playbackTimer !== null)) return;
+      if (playback) return;
       leavePlayback();
       manager.undo(); state = { ...player }; manager.forEach(b => apply(b.type)); draw(); };
 
