@@ -357,9 +357,64 @@ window.addEventListener('load', () => {
       return name;
     }
 
+    // Einzelschrittausführung ausschließlich für geladene Programme
+    const playbackPanel = document.getElementById('playback-panel');
+    const btnReset = document.getElementById('btnReset');
+    const btnStep = document.getElementById('btnStep');
+    const editButtons = [...document.querySelectorAll('.cmd-group button'),
+      document.getElementById('btnUndo')];
+    let playback = null;
+
+    function updatePlaybackControls() {
+      playbackPanel.hidden = playback === null;
+      btnReset.disabled = playback === null;
+      btnStep.disabled = !playback || playback.failed ||
+        playback.index >= manager.blocks.length;
+      editButtons.forEach(button => { button.disabled = playback !== null; });
+    }
+
+    function leavePlayback() {
+      playback = null;
+      workspace.highlightBlock?.(null);
+      updatePlaybackControls();
+    }
+
+    function resetPlayback() {
+      if (!playback) return;
+      clearTimeout(overlayTimer);
+      overlay.style.display = 'none';
+      state = { ...player };
+      playback.index = 0;
+      playback.failed = false;
+      workspace.highlightBlock?.(null);
+      draw();
+      updatePlaybackControls();
+    }
+
+    function executeStep() {
+      if (!playback || playback.failed || playback.index >= manager.blocks.length) return;
+      const block = manager.blocks[playback.index];
+      workspace.highlightBlock?.(block.id);
+      if (apply(block.type)) {
+        playback.index++;
+      } else {
+        playback.failed = true;
+      }
+      updatePlaybackControls();
+    }
+
+    document.getElementById('btnClearAll').onclick = () => {
+      if (!playback) return;
+      clearTimeout(overlayTimer);
+      loadMaze(parseInt(select.value, 10));
+    };
+    btnReset.onclick = resetPlayback;
+    btnStep.onclick = executeStep;
+
     //Labyrinth bestimmen und Blöcke ein-/ausblenden
     function loadMaze(idx) {
       // Reset everything
+      leavePlayback();
       manager.clear();
       workspace.clear();
       overlay.style.display = 'none';
@@ -437,14 +492,22 @@ window.addEventListener('load', () => {
     }
 
     //Blöcke nach Klick in Blockly-Bereich hinzufügen
-    function add(cmd) { if (!apply(cmd)) return; manager.add(cmd); }
+    function add(cmd) {
+      if (playback) return;
+      if (!apply(cmd)) return;
+      leavePlayback();
+      manager.add(cmd);
+    }
     document.getElementById('btnAddForward').onclick = () => add('move_forward');
     document.getElementById('btnAddRight').onclick = () => add('turn_right');
     document.getElementById('btnAddLeft').onclick = () => add('turn_left');
     document.getElementById('btnJump').onclick = () => add('jump');
     document.getElementById('btnClimb').onclick = () => add('climb');
     document.getElementById('btnSwim').onclick = () => add('swim');
-    document.getElementById('btnUndo').onclick = () => { manager.undo(); state = { ...player }; manager.forEach(b => apply(b.type)); draw(); };
+    document.getElementById('btnUndo').onclick = () => {
+      if (playback) return;
+      leavePlayback();
+      manager.undo(); state = { ...player }; manager.forEach(b => apply(b.type)); draw(); };
 
     // Programm speichern
     document.getElementById('btnSave').onclick = async () => {
@@ -493,14 +556,16 @@ window.addEventListener('load', () => {
           if (!sequenceFitsCurrentMaze(seq)) {
             showOverlay('Programm passt nicht zu diesem Labyrinth!'); return;
           }
+          leavePlayback();
           manager.clear();
           workspace.clear();
           state = { ...player };
-          for (let i = 0; i < seq.length; i++) {
-            const cmd = seq[i];
-            if (!apply(cmd)) break;
-            manager.add(cmd);
-          }
+          clearTimeout(overlayTimer);
+          overlay.style.display = 'none';
+          seq.forEach(cmd => manager.add(cmd));
+          playback = { index: 0, failed: false };
+          draw();
+          updatePlaybackControls();
         } catch {
           showOverlay('Fehler beim Laden!');
         }
