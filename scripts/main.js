@@ -357,9 +357,92 @@ window.addEventListener('load', () => {
       return name;
     }
 
+    // Ablaufsteuerung ausschließlich für geladene Programme
+    const playbackPanel = document.getElementById('playback-panel');
+    const btnStart = document.getElementById('btnStart');
+    const btnStep = document.getElementById('btnStep');
+    const editButtons = [...document.querySelectorAll('.cmd-group button'),
+      document.getElementById('btnUndo')];
+    let playback = null;
+    let playbackTimer = null;
+
+    function updatePlaybackControls() {
+      const running = playbackTimer !== null;
+      playbackPanel.hidden = playback === null;
+      btnStart.textContent = running ? 'Pause' : 'Start';
+      btnStart.disabled = !playback || manager.blocks.length === 0;
+      btnStep.disabled = !playback || running || playback.failed ||
+        playback.index >= manager.blocks.length;
+      const locked = playback !== null && (running || playback.failed ||
+        playback.index < manager.blocks.length);
+      editButtons.forEach(button => { button.disabled = locked; });
+    }
+
+    function stopPlayback() {
+      clearTimeout(playbackTimer);
+      playbackTimer = null;
+      updatePlaybackControls();
+    }
+
+    function leavePlayback() {
+      stopPlayback();
+      playback = null;
+      workspace.highlightBlock?.(null);
+      updatePlaybackControls();
+    }
+
+    function resetPlayback() {
+      clearTimeout(overlayTimer);
+      overlay.style.display = 'none';
+      state = { ...player };
+      playback.index = 0;
+      playback.failed = false;
+      workspace.highlightBlock?.(null);
+      draw();
+    }
+
+    function executeStep() {
+      if (!playback || playback.failed || playback.index >= manager.blocks.length) return false;
+      const block = manager.blocks[playback.index];
+      workspace.highlightBlock?.(block.id);
+      if (!apply(block.type)) {
+        playback.failed = true;
+        return false;
+      }
+      playback.index++;
+      return playback.index < manager.blocks.length;
+    }
+
+    function tickPlayback() {
+      if (!executeStep()) {
+        stopPlayback();
+      } else {
+        playbackTimer = setTimeout(tickPlayback, 500);
+        updatePlaybackControls();
+      }
+    }
+
+    btnStart.onclick = () => {
+      if (!playback || !manager.blocks.length) return;
+      if (playbackTimer !== null) {
+        stopPlayback();
+        return;
+      }
+      if (playback.failed || playback.index >= manager.blocks.length) resetPlayback();
+      playbackTimer = setTimeout(tickPlayback, 0);
+      updatePlaybackControls();
+    };
+
+    btnStep.onclick = () => {
+      if (playbackTimer !== null) return;
+      executeStep();
+      updatePlaybackControls();
+    };
+
     //Labyrinth bestimmen und Blöcke ein-/ausblenden
     function loadMaze(idx) {
       // Reset everything
+      leavePlayback();
       manager.clear();
       workspace.clear();
       overlay.style.display = 'none';
@@ -437,14 +520,22 @@ window.addEventListener('load', () => {
     }
 
     //Blöcke nach Klick in Blockly-Bereich hinzufügen
-    function add(cmd) { if (!apply(cmd)) return; manager.add(cmd); }
+    function add(cmd) {
+      if (playback && (playback.failed || playback.index < manager.blocks.length || playbackTimer !== null)) return;
+      if (!apply(cmd)) return;
+      leavePlayback();
+      manager.add(cmd);
+    }
     document.getElementById('btnAddForward').onclick = () => add('move_forward');
     document.getElementById('btnAddRight').onclick = () => add('turn_right');
     document.getElementById('btnAddLeft').onclick = () => add('turn_left');
     document.getElementById('btnJump').onclick = () => add('jump');
     document.getElementById('btnClimb').onclick = () => add('climb');
     document.getElementById('btnSwim').onclick = () => add('swim');
-    document.getElementById('btnUndo').onclick = () => { manager.undo(); state = { ...player }; manager.forEach(b => apply(b.type)); draw(); };
+    document.getElementById('btnUndo').onclick = () => {
+      if (playback && (playback.failed || playback.index < manager.blocks.length || playbackTimer !== null)) return;
+      leavePlayback();
+      manager.undo(); state = { ...player }; manager.forEach(b => apply(b.type)); draw(); };
 
     // Programm speichern
     document.getElementById('btnSave').onclick = async () => {
@@ -493,14 +584,16 @@ window.addEventListener('load', () => {
           if (!sequenceFitsCurrentMaze(seq)) {
             showOverlay('Programm passt nicht zu diesem Labyrinth!'); return;
           }
+          leavePlayback();
           manager.clear();
           workspace.clear();
           state = { ...player };
-          for (let i = 0; i < seq.length; i++) {
-            const cmd = seq[i];
-            if (!apply(cmd)) break;
-            manager.add(cmd);
-          }
+          clearTimeout(overlayTimer);
+          overlay.style.display = 'none';
+          seq.forEach(cmd => manager.add(cmd));
+          playback = { index: 0, failed: false };
+          draw();
+          updatePlaybackControls();
         } catch {
           showOverlay('Fehler beim Laden!');
         }
